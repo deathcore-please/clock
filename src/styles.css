@@ -634,14 +634,31 @@ footer {
   gap: clamp(1rem, 34.56px, 2rem);
 }
 
-.commute-clock {
+.commute-clock-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.commute-clock,
+.commute-temperature {
   color: var(--display-ink);
-  font-size: clamp(4.5rem, 172.8px, 10.5rem);
   font-variant-numeric: tabular-nums lining-nums;
   font-weight: 400;
   letter-spacing: -0.055em;
   line-height: 0.85;
-  text-align: center;
+  white-space: nowrap;
+}
+
+.commute-clock {
+  font-size: clamp(4.5rem, 172.8px, 10.5rem);
+  text-align: left;
+}
+
+.commute-temperature {
+  font-size: 6rem;
+  text-align: right;
 }
 
 .bus-summary {
@@ -667,24 +684,9 @@ footer {
   line-height: 1;
 }
 
-.bus-summary__copy {
+.bus-summary h1 {
   min-width: 0;
-}
-
-.bus-eyebrow,
-.bus-summary h1 {
   margin: 0;
-}
-
-.bus-eyebrow {
-  color: var(--display-muted);
-  font-size: clamp(0.62rem, 14.04px, 0.85rem);
-  letter-spacing: 0.19em;
-  text-transform: uppercase;
-}
-
-.bus-summary h1 {
-  margin: clamp(0.45rem, 15.36px, 0.7rem) 0;
   overflow: hidden;
   color: var(--display-ink);
   font-size: clamp(1.65rem, 47.52px, 3rem);
@@ -819,7 +821,7 @@ footer {
 
 .bus-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   border: 1px solid var(--display-line);
   background: var(--display-faint);
 }

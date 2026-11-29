@@ -8,12 +8,17 @@ import { DASHBOARD_CACHE_KEY } from "./lib/dashboard-cache";
 import { createMockBusState } from "./mocks/bus";
 import { createMockDashboardState } from "./mocks/dashboard";
 import { createMockTaskState } from "./mocks/tasks";
-import { neutralAmbientLight, type AmbientLightState } from "./types/dashboard";
+import {
+  neutralAmbientLight,
+  type AmbientLightState,
+  type DashboardState,
+} from "./types/dashboard";
 import type { TaskState } from "./types/tasks";
 
 function dashboardFetch(
   ambient: AmbientLightState = neutralAmbientLight,
   tasks: TaskState = createMockTaskState(new Date()),
+  dashboard?: DashboardState,
 ) {
   return vi.fn(async (input: string | URL | Request) => {
     const url = String(input);
@@ -37,7 +42,7 @@ function dashboardFetch(
     if (url.includes("/api/tasks-state")) {
       return Response.json(tasks, { headers: { "Cache-Control": "no-store" } });
     }
-    return Response.json(createMockDashboardState(new Date()));
+    return Response.json(dashboard ?? createMockDashboardState(new Date()));
   });
 }
 
@@ -79,6 +84,7 @@ describe("wall clock dashboard", () => {
     expect(screen.getByText(/GST$/)).toBeInTheDocument();
     expect(screen.queryByText("London")).not.toBeInTheDocument();
     expect(screen.getByText("High / Low")).toBeInTheDocument();
+    expect(screen.getByText("19° / 13°")).toBeInTheDocument();
     expect(screen.queryByText("Wind")).not.toBeInTheDocument();
   });
 
@@ -200,6 +206,41 @@ describe("wall clock dashboard", () => {
     render(<App />);
 
     expect(await screen.findByText(/Offline.*showing saved weather/)).toBeInTheDocument();
+  });
+
+  it("shows dashes for unavailable daily highs and lows without hiding other weather", async () => {
+    const dashboard = createMockDashboardState();
+    const current = dashboard.weather.current;
+    dashboard.weather.current =
+      current && { ...current, highTemperatureC: null, lowTemperatureC: null };
+    vi.stubGlobal("fetch", dashboardFetch(undefined, undefined, dashboard));
+    render(<App />);
+
+    expect(await screen.findByText("\u2014 / \u2014")).toBeInTheDocument();
+    expect(screen.getByText("few clouds")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(6);
+  });
+
+  it("hides yesterday's saved daily range as the clock passes London midnight", async () => {
+    vi.useFakeTimers();
+    const beforeMidnight = new Date("2026-07-29T22:59:59Z");
+    vi.setSystemTime(beforeMidnight);
+    localStorage.setItem(
+      DASHBOARD_CACHE_KEY,
+      JSON.stringify(createMockDashboardState(beforeMidnight)),
+    );
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("offline"))));
+    render(<App />);
+    expect(screen.getByText("19° / 13°")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+
+    expect(screen.queryByText("19° / 13°")).not.toBeInTheDocument();
+    expect(screen.getByText("\u2014 / \u2014")).toBeInTheDocument();
+    expect(screen.getByText("few clouds")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(6);
   });
 
   it("keeps the clock visible when no weather has ever loaded", async () => {
@@ -353,13 +394,41 @@ describe("wall clock dashboard", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Current temperature" })).toHaveTextContent("17°");
+    expect(screen.getByLabelText("Route 37")).toHaveTextContent("37");
     expect(screen.getByTestId("bus-map")).toBeInTheDocument();
     expect(screen.queryByText("Tasks")).not.toBeInTheDocument();
     expect(screen.queryByText(/Approx\./)).not.toBeInTheDocument();
     expect(screen.queryByText(/normal dashboard returns/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(Carousel Buses|Towards (Windsor Town Centre|High Wycombe|Bourne End))$/)).not.toBeInTheDocument();
+    const details = screen.getByRole("region", { name: "Bus tracking details" });
+    expect(details).toHaveTextContent("Location");
+    expect(details).toHaveTextContent("Running");
+    expect(details).not.toHaveTextContent("Target");
     if (scenario === "stale") {
       expect(screen.getByText("Tracking stale")).toBeInTheDocument();
     }
+  });
+
+  it.each([
+    { temperatureC: 0, expected: "0°", label: "Current temperature" },
+    { temperatureC: null, expected: "\u2014", label: "Current temperature unavailable" },
+  ])("renders $expected for a commute temperature of $temperatureC", async ({
+    temperatureC,
+    expected,
+    label,
+  }) => {
+    const dashboard = createMockDashboardState();
+    const current = dashboard.weather.current;
+    dashboard.weather.current =
+      current && temperatureC !== null ? { ...current, temperatureC } : null;
+    dashboard.weather.status = temperatureC === null ? "unavailable" : "ready";
+    vi.stubGlobal("fetch", dashboardFetch(undefined, undefined, dashboard));
+    window.history.replaceState({}, "", "/?previewBus=outbound");
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Towards Trinity Church" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: label })).toHaveTextContent(expected);
   });
 
   it("enters at 08:08 and returns to the normal dashboard at 08:30", async () => {

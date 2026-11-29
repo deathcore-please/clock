@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadDashboardState, saveDashboardState } from "../lib/dashboard-cache";
 import {
+  DASHBOARD_STATE_VERSION,
   neutralAmbientLight,
   type DashboardState,
 } from "../types/dashboard";
@@ -11,7 +12,7 @@ const defaultTimezone = import.meta.env.VITE_DISPLAY_TIMEZONE || "Europe/London"
 function unavailableState(): DashboardState {
   const now = new Date().toISOString();
   return {
-    version: 2,
+    version: DASHBOARD_STATE_VERSION,
     generatedAt: now,
     weather: {
       status: "unavailable",
@@ -41,7 +42,11 @@ async function requestDashboardState(signal?: AbortSignal): Promise<DashboardSta
     throw new Error("Weather is unavailable");
   }
 
-  return (await response.json()) as DashboardState;
+  const state = (await response.json()) as DashboardState | null;
+  if (state?.version !== DASHBOARD_STATE_VERSION) {
+    throw new Error("Incompatible weather response");
+  }
+  return state;
 }
 
 export function useDashboardState(): DashboardState {

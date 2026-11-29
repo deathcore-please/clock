@@ -1,4 +1,5 @@
 import {
+  DASHBOARD_STATE_VERSION,
   neutralAmbientLight,
   type DashboardState,
   type ForecastPeriod,
@@ -66,7 +67,7 @@ export function createMockDashboardState(now = new Date()): DashboardState {
   }));
 
   return {
-    version: 2,
+    version: DASHBOARD_STATE_VERSION,
     generatedAt: now.toISOString(),
     weather: {
       status: "ready",

@@ -1,3 +1,5 @@
+export const DASHBOARD_STATE_VERSION = 3;
+
 export type WeatherStatus = "ready" | "stale" | "unavailable";
 
 export type AmbientThemeMode = "neutral" | "white" | "colour";
@@ -16,8 +18,8 @@ export interface CurrentConditions {
   temperatureC: number;
   feelsLikeC: number;
   humidityPercent: number;
-  highTemperatureC: number;
-  lowTemperatureC: number;
+  highTemperatureC: number | null;
+  lowTemperatureC: number | null;
   windKmh: number;
   conditionId: number;
   description: string;
@@ -43,7 +45,7 @@ export interface WeatherState {
 }
 
 export interface DashboardState {
-  version: 2;
+  version: typeof DASHBOARD_STATE_VERSION;
   generatedAt: string;
   weather: WeatherState;
   ambient: {

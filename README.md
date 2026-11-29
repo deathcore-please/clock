@@ -56,6 +56,13 @@ you want to exercise the complete Pages stack without making a real API call.
 
 Never commit `.dev.vars` or any file containing either API key.
 
+The **High / Low** row uses today's full-day forecast from
+[OpenWeather One Call 4.0](https://openweathermap.org/api/one-call-4). Before
+deploying, enable One Call on the account that owns `OPENWEATHER_API_KEY`, and
+set its daily call limit to **1,000** under Billing plans to stay within the
+free allowance. This uses the existing server-side key. If the daily forecast
+is unavailable, High / Low shows dashes; current weather and forecasts still work.
+
 Set `BUS_MOCK=true` to preview the complete Cloudflare bus path without a BODS
 key. For live Route 37 positions, add `BODS_API_KEY` and set `BUS_MOCK=false`.
 

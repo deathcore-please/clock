@@ -1,4 +1,6 @@
+import { localDateKey } from "./formatters";
 import {
+  DASHBOARD_STATE_VERSION,
   neutralAmbientLight,
   type DashboardState,
   type ForecastPeriod,
@@ -35,6 +37,13 @@ interface OpenWeatherForecast {
   list?: OpenWeatherForecastItem[];
 }
 
+interface OpenWeatherDailyTimeline {
+  data?: Array<{
+    dt?: unknown;
+    temp?: { max?: unknown; min?: unknown };
+  }>;
+}
+
 export interface WeatherConfiguration {
   locationName: string;
   timezone: string;
@@ -66,29 +75,34 @@ export function metresPerSecondToKmh(value: number): number {
   return Math.round(value * 3.6 * 10) / 10;
 }
 
-function localDateKey(date: Date, timezone: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value;
-  const year = value("year");
-  const month = value("month");
-  const day = value("day");
-
-  if (!year || !month || !day) {
-    throw new Error("Could not determine forecast date");
+function dailyHighLow(payload: unknown, now: Date, timezone: string) {
+  const data = (payload as OpenWeatherDailyTimeline | null)?.data;
+  const today = localDateKey(now, timezone);
+  const daily = Array.isArray(data)
+    ? data.find((entry) => {
+        if (typeof entry?.dt !== "number") return false;
+        const date = new Date(entry.dt * 1000);
+        return Number.isFinite(date.getTime()) && localDateKey(date, timezone) === today;
+      })
+    : undefined;
+  const highTemperatureC = daily?.temp?.max;
+  const lowTemperatureC = daily?.temp?.min;
+  if (
+    typeof highTemperatureC !== "number" ||
+    !Number.isFinite(highTemperatureC) ||
+    typeof lowTemperatureC !== "number" ||
+    !Number.isFinite(lowTemperatureC) ||
+    highTemperatureC < lowTemperatureC
+  ) {
+    return { highTemperatureC: null, lowTemperatureC: null };
   }
-
-  return `${year}-${month}-${day}`;
+  return { highTemperatureC, lowTemperatureC };
 }
 
 export function normaliseOpenWeather(
   currentPayload: unknown,
   forecastPayload: unknown,
+  dailyPayload: unknown,
   configuration: WeatherConfiguration,
   now = new Date(),
 ): DashboardState {
@@ -117,19 +131,6 @@ export function normaliseOpenWeather(
     throw new Error("Forecast did not contain eight future periods");
   }
 
-  const today = localDateKey(now, configuration.timezone);
-  const remainingTemperatures = [
-    currentTemperatureC,
-    ...futurePeriods
-      .filter(
-        ({ timestamp }) =>
-          localDateKey(new Date(timestamp * 1000), configuration.timezone) === today,
-      )
-      .map(({ temperatureC }) => temperatureC),
-  ];
-  const highTemperatureC = Math.max(...remainingTemperatures);
-  const lowTemperatureC = Math.min(...remainingTemperatures);
-
   const periods: ForecastPeriod[] = futurePeriods
     .slice(0, 8)
     .map(({ source, timestamp, temperatureC }) => {
@@ -145,7 +146,7 @@ export function normaliseOpenWeather(
     });
 
   return {
-    version: 2,
+    version: DASHBOARD_STATE_VERSION,
     generatedAt: now.toISOString(),
     weather: {
       status: "ready",
@@ -159,8 +160,7 @@ export function normaliseOpenWeather(
         temperatureC: currentTemperatureC,
         feelsLikeC: requiredNumber(current.main?.feels_like, "current.main.feels_like"),
         humidityPercent: requiredNumber(current.main?.humidity, "current.main.humidity"),
-        highTemperatureC,
-        lowTemperatureC,
+        ...dailyHighLow(dailyPayload, now, configuration.timezone),
         windKmh: metresPerSecondToKmh(
           requiredNumber(current.wind?.speed, "current.wind.speed"),
         ),

@@ -27,5 +27,24 @@ describe("dashboard cache", () => {
     const storage = { getItem: vi.fn(() => "{\"version\":0}") };
     expect(loadDashboardState(storage)).toBeNull();
   });
+
+  it("restores otherwise usable weather when the daily range was unavailable", () => {
+    const state = createMockDashboardState();
+    const current = state.weather.current;
+    state.weather.current =
+      current && { ...current, highTemperatureC: null, lowTemperatureC: null };
+    const restored = loadDashboardState({ getItem: () => JSON.stringify(state) });
+
+    expect(restored?.weather.status).toBe("stale");
+    expect(restored?.weather.current).toMatchObject({
+      highTemperatureC: null,
+      lowTemperatureC: null,
+    });
+  });
+
+  it("ignores legacy snapshots with locally calculated highs and lows", () => {
+    const legacy = { ...createMockDashboardState(), version: 2 };
+    expect(loadDashboardState({ getItem: () => JSON.stringify(legacy) })).toBeNull();
+  });
 });
 

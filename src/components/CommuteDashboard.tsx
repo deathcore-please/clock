@@ -1,4 +1,5 @@
 import { BusMap } from "./BusMap";
+import { formatTemperature } from "../lib/formatters";
 import type { BusState } from "../types/bus";
 
 function phaseLabel(state: BusState | null) {
@@ -37,29 +38,32 @@ export function CommuteDashboard({
   state,
   now,
   clockLabel,
+  temperatureC,
 }: {
   state: BusState | null;
   now: Date;
   clockLabel: string;
+  temperatureC: number | null;
 }) {
-  const destination = state?.service.destination;
-
   return (
     <>
-      <section className="commute-clock" aria-label={clockLabel}>
-        {clockLabel}
-      </section>
+      <div className="commute-clock-row">
+        <section className="commute-clock" aria-label={clockLabel}>
+          {clockLabel}
+        </section>
+        <section
+          className="commute-temperature"
+          aria-label={temperatureC === null ? "Current temperature unavailable" : "Current temperature"}
+        >
+          {temperatureC === null ? "\u2014" : formatTemperature(temperatureC)}
+        </section>
+      </div>
 
       <section className="bus-summary" aria-live="polite">
         <div className="route-badge" aria-label="Route 37">
           37
         </div>
-        <div className="bus-summary__copy">
-          <p className="bus-eyebrow">
-            {destination ? `Towards ${destination}` : "Carousel Buses"}
-          </p>
-          <h1>{phaseLabel(state)}</h1>
-        </div>
+        <h1>{phaseLabel(state)}</h1>
         {selectedVehicleIsStale(state, now) ? (
           <span className="stale-badge">Tracking stale</span>
         ) : null}
@@ -77,10 +81,6 @@ export function CommuteDashboard({
         <div>
           <span>Running</span>
           <strong>{punctualityLabel(state)}</strong>
-        </div>
-        <div>
-          <span>Target</span>
-          <strong>{state?.target?.name ?? "Trinity Church"}</strong>
         </div>
       </section>
     </>

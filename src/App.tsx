@@ -7,6 +7,7 @@ import { getCommuteMode, previewBusScenario } from "./lib/commute-mode";
 import { createAmbientTheme } from "./lib/ambient-theme";
 import {
   formatClockParts,
+  formatDailyHighLow,
   formatDate,
   formatForecastTime,
   formatTemperature,
@@ -259,6 +260,7 @@ export default function App() {
                   state={busState}
                   now={now}
                   clockLabel={`${clock.hour}:${clock.minute}:${clock.second}`}
+                  temperatureC={current?.temperatureC ?? null}
                 />
               </>
             ) : (
@@ -307,9 +309,13 @@ export default function App() {
                       <div>
                         <dt>High / Low</dt>
                         <dd>
-                          {formatTemperature(current.highTemperatureC)}
-                          {" / "}
-                          {formatTemperature(current.lowTemperatureC)}
+                          {formatDailyHighLow(
+                            current.highTemperatureC,
+                            current.lowTemperatureC,
+                            dashboardState.weather.fetchedAt,
+                            now,
+                            timezone,
+                          )}
                         </dd>
                       </div>
                     </dl>

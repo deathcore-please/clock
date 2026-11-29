@@ -1,6 +1,10 @@
-import type { DashboardState } from "../types/dashboard";
+import { DASHBOARD_STATE_VERSION, type DashboardState } from "../types/dashboard";
 
-export const DASHBOARD_CACHE_KEY = "wall-clock:dashboard-state:v2";
+export const DASHBOARD_CACHE_KEY = `wall-clock:dashboard-state:v${DASHBOARD_STATE_VERSION}`;
+
+function isNullableTemperature(value: unknown): boolean {
+  return value === null || (typeof value === "number" && Number.isFinite(value));
+}
 
 function isDashboardState(value: unknown): value is DashboardState {
   if (!value || typeof value !== "object") {
@@ -9,11 +13,11 @@ function isDashboardState(value: unknown): value is DashboardState {
 
   const state = value as Partial<DashboardState>;
   return (
-    state.version === 2 &&
+    state.version === DASHBOARD_STATE_VERSION &&
     typeof state.generatedAt === "string" &&
     Boolean(state.weather?.current) &&
-    typeof state.weather?.current?.highTemperatureC === "number" &&
-    typeof state.weather?.current?.lowTemperatureC === "number" &&
+    isNullableTemperature(state.weather?.current?.highTemperatureC) &&
+    isNullableTemperature(state.weather?.current?.lowTemperatureC) &&
     Array.isArray(state.weather?.forecast) &&
     state.weather.forecast.length === 8
   );

@@ -84,6 +84,45 @@ export function formatForecastTime(isoDate: string, timezone: string): string {
   }).format(new Date(isoDate));
 }
 
+const localDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+export function localDateKey(date: Date, timezone: string): string {
+  let formatter = localDateFormatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    localDateFormatters.set(timezone, formatter);
+  }
+  const parts = formatter.formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value;
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
 export function formatTemperature(value: number): string {
   return `${Math.round(value)}\u00b0`;
+}
+
+export function formatDailyHighLow(
+  high: number | null,
+  low: number | null,
+  fetchedAt: string | null,
+  now: Date,
+  timezone: string,
+): string {
+  const unavailable = "\u2014 / \u2014";
+  if (high === null || low === null || fetchedAt === null) return unavailable;
+
+  const fetchedDate = new Date(fetchedAt);
+  if (
+    !Number.isFinite(fetchedDate.getTime()) ||
+    localDateKey(fetchedDate, timezone) !== localDateKey(now, timezone)
+  ) {
+    return unavailable;
+  }
+  return `${formatTemperature(high)} / ${formatTemperature(low)}`;
 }

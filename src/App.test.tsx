@@ -73,7 +73,8 @@ describe("wall clock dashboard", () => {
   it("renders current weather, six forecast periods, and live tasks", async () => {
     render(<App />);
 
-    expect(await screen.findByText("few clouds")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "few clouds" })).toBeInTheDocument();
+    expect(screen.queryByText("few clouds")).not.toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(6);
     expect(screen.queryByText(/% rain/)).not.toBeInTheDocument();
     expect(screen.queryByText("Next 24 hours")).not.toBeInTheDocument();
@@ -121,7 +122,7 @@ describe("wall clock dashboard", () => {
 
   it("paints three non-interactive, accessibility-hidden bezels around the canvas", async () => {
     const { container } = render(<App />);
-    await screen.findByText("few clouds");
+    await screen.findByRole("img", { name: "few clouds" });
     const stage = container.querySelector(".display-stage");
     expect(stage).toHaveStyle({ width: "1080px", height: "1920px" });
     expect(stage?.querySelector(".display-viewport .dashboard")).toBeInTheDocument();
@@ -142,7 +143,7 @@ describe("wall clock dashboard", () => {
     await waitFor(() =>
       expect(HTMLElement.prototype.requestFullscreen).toHaveBeenCalledOnce(),
     );
-    expect(await screen.findByText("few clouds")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "few clouds" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Enter fullscreen" }));
     expect(HTMLElement.prototype.requestFullscreen).toHaveBeenCalledTimes(2);
   });
@@ -189,7 +190,7 @@ describe("wall clock dashboard", () => {
   it("removes fullscreen and pointer listeners when the dashboard unmounts", async () => {
     const removed = vi.spyOn(document, "removeEventListener");
     const { unmount } = render(<App />);
-    await screen.findByText("few clouds");
+    await screen.findByRole("img", { name: "few clouds" });
     unmount();
 
     expect(removed).toHaveBeenCalledWith("fullscreenchange", expect.any(Function));
@@ -217,7 +218,7 @@ describe("wall clock dashboard", () => {
     render(<App />);
 
     expect(await screen.findByText("\u2014 / \u2014")).toBeInTheDocument();
-    expect(screen.getByText("few clouds")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "few clouds" })).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(6);
   });
 
@@ -239,7 +240,7 @@ describe("wall clock dashboard", () => {
 
     expect(screen.queryByText("19° / 13°")).not.toBeInTheDocument();
     expect(screen.getByText("\u2014 / \u2014")).toBeInTheDocument();
-    expect(screen.getByText("few clouds")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "few clouds" })).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(6);
   });
 

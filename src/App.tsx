@@ -289,13 +289,10 @@ export default function App() {
                 {current ? (
                   <section className="current-weather" aria-label="Current weather">
                     <div className="current-summary">
-                      <span className="current-icon" aria-hidden="true">
+                      <span className="current-icon" role="img" aria-label={current.description}>
                         {weatherSymbol(current.conditionId, current.observedAt, timezone)}
                       </span>
-                      <div>
-                        <p className="temperature">{formatTemperature(current.temperatureC)}</p>
-                        <p className="condition">{current.description}</p>
-                      </div>
+                      <p className="temperature">{formatTemperature(current.temperatureC)}</p>
                     </div>
                     <dl className="weather-details">
                       <div>

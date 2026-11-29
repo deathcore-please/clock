@@ -371,6 +371,7 @@ footer {
   display: grid;
   min-height: 100%;
   align-content: center;
+  justify-self: end;
   gap: 0;
   margin: 0;
 }
@@ -380,12 +381,12 @@ footer {
   min-height: clamp(3rem, 88.32px, 3.8rem);
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 1.75rem;
 }
 
 .weather-details dt {
   color: var(--display-muted);
-  font-size: calc(1.5 * (clamp(1.05rem, 23.544px, 1.45rem) + 2.5px));
+  font-size: calc(0.75 * (clamp(1.05rem, 23.544px, 1.45rem) + 2.5px));
   letter-spacing: 0.05em;
   line-height: 1;
   text-transform: uppercase;

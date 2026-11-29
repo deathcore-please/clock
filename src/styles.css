@@ -374,6 +374,7 @@ footer {
   justify-self: end;
   gap: 0;
   margin: 0;
+  padding-inline-end: 1.5rem;
 }
 
 .weather-details div {
@@ -381,7 +382,7 @@ footer {
   min-height: clamp(3rem, 88.32px, 3.8rem);
   align-items: center;
   justify-content: space-between;
-  gap: 1.75rem;
+  gap: 3rem;
 }
 
 .weather-details dt {

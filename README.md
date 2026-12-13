@@ -65,6 +65,8 @@ is unavailable, High / Low shows dashes; current weather and forecasts still wor
 
 Set `BUS_MOCK=true` to preview the complete Cloudflare bus path without a BODS
 key. For live Route 37 positions, add `BODS_API_KEY` and set `BUS_MOCK=false`.
+The Running field uses Bustimes' live delay for the selected bus. When no fresh
+matching delay is available, the position can still be shown.
 
 ## Cloudflare Pages deployment
 

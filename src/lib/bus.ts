@@ -4,7 +4,6 @@ import type {
   BusPhase,
   RouteBusVehicle,
   BusState,
-  PunctualityStatus,
 } from "../types/bus";
 
 export const HIGH_WYCOMBE_STOP = {
@@ -25,6 +24,10 @@ const STATION_GEOFENCE_METRES = 250;
 const LOCAL_CORRIDOR_METRES = 450;
 export const BUS_STALE_AFTER_SECONDS = 3 * 60;
 export const BUS_SELECTION_MAX_AGE_SECONDS = 15 * 60;
+export const UNKNOWN_BUS_PUNCTUALITY: BusState["punctuality"] = {
+  status: "unknown",
+  deviationMinutes: null,
+};
 
 export interface BusActivity {
   recordedAt: string;
@@ -39,8 +42,6 @@ export interface BusActivity {
   latitude: number;
   longitude: number;
   bearing: number | null;
-  aimedTime: string | null;
-  expectedTime: string | null;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -86,23 +87,6 @@ function findValues(value: unknown, key: string, results: unknown[] = []): unkno
   return results;
 }
 
-function firstTimePair(journey: UnknownRecord) {
-  const calls = [
-    record(journey.MonitoredCall),
-    record(journey.OnwardCall),
-    record(journey.OriginCall),
-  ];
-  for (const call of calls) {
-    const aimed = text(call.AimedArrivalTime || call.AimedDepartureTime);
-    const expected = text(call.ExpectedArrivalTime || call.ExpectedDepartureTime);
-    if (aimed && expected) return { aimed, expected };
-  }
-  return {
-    aimed: text(journey.DestinationAimedArrivalTime) || null,
-    expected: text(journey.DestinationExpectedArrivalTime) || null,
-  };
-}
-
 export function parseSiriVm(xml: string): BusActivity[] {
   const parsed = new XMLParser({
     ignoreAttributes: false,
@@ -121,7 +105,6 @@ export function parseSiriVm(xml: string): BusActivity[] {
       return [];
     }
 
-    const times = firstTimePair(journey);
     return [
       {
         recordedAt,
@@ -136,8 +119,6 @@ export function parseSiriVm(xml: string): BusActivity[] {
         latitude,
         longitude,
         bearing: finiteNumber(journey.Bearing),
-        aimedTime: times.aimed,
-        expectedTime: times.expected,
       },
     ];
   });
@@ -277,29 +258,6 @@ function routeVehicle(activity: BusActivity, now: Date): RouteBusVehicle {
   };
 }
 
-function punctuality(activity: BusActivity): {
-  status: PunctualityStatus;
-  deviationMinutes: number | null;
-} {
-  if (!activity.aimedTime || !activity.expectedTime) {
-    return { status: "unknown", deviationMinutes: null };
-  }
-  const aimed = Date.parse(activity.aimedTime);
-  const expected = Date.parse(activity.expectedTime);
-  if (!Number.isFinite(aimed) || !Number.isFinite(expected)) {
-    return { status: "unknown", deviationMinutes: null };
-  }
-  const differenceSeconds = (expected - aimed) / 1_000;
-  if (Math.abs(differenceSeconds) <= 60) {
-    return { status: "on_time", deviationMinutes: 0 };
-  }
-  const minutes = Math.max(1, Math.round(Math.abs(differenceSeconds) / 60));
-  return {
-    status: differenceSeconds > 0 ? "late" : "early",
-    deviationMinutes: differenceSeconds > 0 ? minutes : -minutes,
-  };
-}
-
 function emptyBusState(now: Date, status: "not_tracking" | "unavailable"): BusState {
   return {
     version: 2,
@@ -318,7 +276,7 @@ function emptyBusState(now: Date, status: "not_tracking" | "unavailable"): BusSt
     target: null,
     tracking: { recordedAt: null, ageSeconds: null },
     routeVehicles: [],
-    punctuality: { status: "unknown", deviationMinutes: null },
+    punctuality: UNKNOWN_BUS_PUNCTUALITY,
   };
 }
 
@@ -437,7 +395,7 @@ export function normaliseBusActivities(
       ageSeconds,
     },
     routeVehicles,
-    punctuality: punctuality(activity),
+    punctuality: UNKNOWN_BUS_PUNCTUALITY,
   };
 }
 

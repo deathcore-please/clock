@@ -1,6 +1,15 @@
-import { normaliseSiriVm } from "../../src/lib/bus";
+import {
+  BUS_STALE_AFTER_SECONDS,
+  normaliseSiriVm,
+  UNKNOWN_BUS_PUNCTUALITY,
+} from "../../src/lib/bus";
 import { createMockBusState } from "../../src/mocks/bus";
-import type { BusLivery, BusMockScenario, BusState } from "../../src/types/bus";
+import type {
+  BusDirection,
+  BusLivery,
+  BusMockScenario,
+  BusState,
+} from "../../src/types/bus";
 
 interface Env {
   BODS_API_KEY?: string;
@@ -20,11 +29,22 @@ type Fetcher = typeof fetch;
 const CACHE_SECONDS = 10;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const BUSTIMES_TIMEOUT_MS = 3_000;
-const BUSTIMES_CACHE_SECONDS = 24 * 60 * 60;
+const BUSTIMES_FLEET_CACHE_SECONDS = 24 * 60 * 60;
+const BUSTIMES_LIVE_CACHE_SECONDS = 30;
+const BUSTIMES_FAILURE_CACHE_SECONDS = 60;
+const MAX_POSITION_TIME_DIFFERENCE_MS = 90_000;
 const DEFAULT_BODS_API_URL = "https://data.bus-data.dft.gov.uk/api/v1/datafeed/";
 const BUSTIMES_FLEET_URL =
   "https://bustimes.org/api/vehicles/?operator=CSLB&limit=1000";
-const BUSTIMES_CACHE_KEY = new Request(BUSTIMES_FLEET_URL);
+// The previous cache held only liveries, without Bustimes' vehicle IDs.
+const BUSTIMES_FLEET_CACHE_KEY = new Request(`${BUSTIMES_FLEET_URL}&v=2`);
+const BUSTIMES_SERVICE_ID = 76857;
+const BUSTIMES_LIVE_URL = `https://bustimes.org/vehicles.json?service=${BUSTIMES_SERVICE_ID}`;
+const BUSTIMES_LIVE_CACHE_KEY = new Request(BUSTIMES_LIVE_URL);
+const BUSTIMES_HEADERS = {
+  Accept: "application/json",
+  "User-Agent": "clock-dashboard/1.0",
+};
 const MAX_LIVERY_COLOURS = 6;
 const scenarios = new Set<BusMockScenario>([
   "station",
@@ -35,7 +55,7 @@ const scenarios = new Set<BusMockScenario>([
 ]);
 
 type UnknownRecord = Record<string, unknown>;
-type LiveryLookup = Record<string, BusLivery>;
+type FleetLookup = Record<string, { vehicleId: number | null; livery: BusLivery | null }>;
 
 function record(value: unknown): UnknownRecord {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -117,11 +137,18 @@ function normaliseLivery(value: unknown): BusLivery | null {
   };
 }
 
-export function normaliseBustimesFleet(value: unknown): LiveryLookup {
+function positiveId(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : null;
+}
+
+export function normaliseBustimesFleet(value: unknown): FleetLookup {
   const results = record(value).results;
   if (!Array.isArray(results)) return {};
 
-  const lookup: LiveryLookup = {};
+  const lookup = Object.create(null) as FleetLookup;
+  const ambiguous = new Set<string>();
   for (const result of results) {
     const vehicle = record(result);
     const fleetCode =
@@ -129,8 +156,20 @@ export function normaliseBustimesFleet(value: unknown): LiveryLookup {
       typeof vehicle.fleet_code === "number"
         ? String(vehicle.fleet_code).trim().toUpperCase()
         : "";
+    if (!fleetCode) continue;
+
+    const vehicleId = positiveId(vehicle.id);
     const livery = normaliseLivery(vehicle.livery);
-    if (fleetCode && livery && !lookup[fleetCode]) lookup[fleetCode] = livery;
+    if (vehicleId === null && livery === null) continue;
+
+    const existing = lookup[fleetCode];
+    if (existing?.vehicleId && vehicleId && existing.vehicleId !== vehicleId) {
+      ambiguous.add(fleetCode);
+    }
+    lookup[fleetCode] = {
+      vehicleId: ambiguous.has(fleetCode) ? null : existing?.vehicleId ?? vehicleId,
+      livery: existing?.livery ?? livery,
+    };
   }
   return lookup;
 }
@@ -138,64 +177,97 @@ export function normaliseBustimesFleet(value: unknown): LiveryLookup {
 function availableEdgeCache(): Cache | null {
   return typeof caches === "undefined"
     ? null
-    : (caches as CacheStorage & { default: Cache }).default;
+    : (caches as CacheStorage & { default?: Cache }).default ?? null;
 }
 
-async function fetchLiveryLookup(fetcher: Fetcher): Promise<LiveryLookup> {
-  const edgeCache = availableEdgeCache();
-  if (edgeCache) {
-    try {
-      const cached = await edgeCache.match(BUSTIMES_CACHE_KEY);
-      if (cached) return normaliseBustimesFleet(await cached.json());
-    } catch {
-      // A livery cache failure must not affect live bus tracking.
-    }
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), BUSTIMES_TIMEOUT_MS);
+async function readBustimesCache(key: Request): Promise<unknown> {
   try {
-    const response = await fetcher(BUSTIMES_FLEET_URL, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "clock-dashboard/1.0",
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok) return {};
+    const cached = await availableEdgeCache()?.match(key);
+    return cached ? await cached.json() : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
-    const lookup = normaliseBustimesFleet(await response.json());
-    if (edgeCache) {
-      try {
-        await edgeCache.put(
-          BUSTIMES_CACHE_KEY,
-          Response.json({
-            results: Object.entries(lookup).map(([fleet_code, livery]) => ({
-              fleet_code,
-              livery: {
+async function writeBustimesCache(key: Request, value: unknown, seconds: number) {
+  try {
+    await availableEdgeCache()?.put(
+      key,
+      Response.json(value, { headers: { "Cache-Control": `public, max-age=${seconds}` } }),
+    );
+  } catch {
+    // Bustimes cache failures must not affect bus tracking.
+  }
+}
+
+async function fetchFleetLookup(fetcher: Fetcher, signal: AbortSignal): Promise<FleetLookup> {
+  const cached = await readBustimesCache(BUSTIMES_FLEET_CACHE_KEY);
+  if (Array.isArray(record(cached).results)) return normaliseBustimesFleet(cached);
+
+  try {
+    const response = await fetcher(BUSTIMES_FLEET_URL, { headers: BUSTIMES_HEADERS, signal });
+    if (!response.ok) return {};
+    const data: unknown = await response.json();
+    if (!Array.isArray(record(data).results)) return {};
+    const lookup = normaliseBustimesFleet(data);
+    await writeBustimesCache(
+      BUSTIMES_FLEET_CACHE_KEY,
+      {
+        results: Object.entries(lookup).map(([fleet_code, { vehicleId, livery }]) => ({
+          id: vehicleId,
+          fleet_code,
+          livery: livery
+            ? {
                 id: livery.id,
                 name: livery.name,
                 left: `linear-gradient(${livery.angleDegrees}deg,${livery.colours.join(",")})`,
-                right: "",
-              },
-            })),
-          }, {
-            headers: {
-              "Cache-Control": `public, max-age=${BUSTIMES_CACHE_SECONDS}`,
-              "Content-Type": "application/json; charset=utf-8",
-            },
-          }),
-        );
-      } catch {
-        // The normalized response can still be used when the cache write fails.
-      }
-    }
+              }
+            : null,
+        })),
+      },
+      BUSTIMES_FLEET_CACHE_SECONDS,
+    );
     return lookup;
   } catch {
     return {};
-  } finally {
-    clearTimeout(timeout);
   }
+}
+
+function timingBackoffSeconds(response: Response, now: Date) {
+  const retryAfter = response.headers.get("Retry-After")?.trim() ?? "";
+  const seconds = /^\d+$/.test(retryAfter)
+    ? Number(retryAfter)
+    : Math.ceil((Date.parse(retryAfter) - now.getTime()) / 1_000);
+  return Number.isFinite(seconds)
+    ? Math.max(BUSTIMES_FAILURE_CACHE_SECONDS, seconds)
+    : BUSTIMES_FAILURE_CACHE_SECONDS;
+}
+
+async function fetchBustimesLive(
+  fetcher: Fetcher,
+  signal: AbortSignal,
+  now: Date,
+): Promise<unknown[]> {
+  const cached = await readBustimesCache(BUSTIMES_LIVE_CACHE_KEY);
+  if (Array.isArray(cached)) return cached;
+
+  let seconds = BUSTIMES_FAILURE_CACHE_SECONDS;
+  try {
+    const response = await fetcher(BUSTIMES_LIVE_URL, { headers: BUSTIMES_HEADERS, signal });
+    if (response.ok) {
+      const rows: unknown = await response.json();
+      if (Array.isArray(rows)) {
+        await writeBustimesCache(BUSTIMES_LIVE_CACHE_KEY, rows, BUSTIMES_LIVE_CACHE_SECONDS);
+        return rows;
+      }
+    } else {
+      seconds = timingBackoffSeconds(response, now);
+    }
+  } catch {
+    // Back off after a failed request instead of retrying on every dashboard poll.
+  }
+  await writeBustimesCache(BUSTIMES_LIVE_CACHE_KEY, [], seconds);
+  return [];
 }
 
 function fleetCode(vehicleId: string): string | null {
@@ -205,14 +277,83 @@ function fleetCode(vehicleId: string): string | null {
   return match?.[1]?.trim() || normalized;
 }
 
-function applyLiveries(state: BusState, lookup: LiveryLookup): BusState {
+function bustimesDirection(value: unknown): BusDirection {
+  if (typeof value !== "string") return null;
+  const destination = value.replace(/_/g, " ").toLowerCase();
+  if (destination.includes("high wycombe")) return "inbound";
+  if (["windsor", "maidenhead", "bourne end"].some((place) => destination.includes(place))) {
+    return "outbound";
+  }
+  return null;
+}
+
+function bustimesPunctuality(
+  state: BusState,
+  lookup: FleetLookup,
+  rows: unknown[],
+  now: Date,
+): BusState["punctuality"] {
+  const code = state.vehicle.id && fleetCode(state.vehicle.id);
+  const vehicleId = code ? lookup[code]?.vehicleId : null;
+  const bodsTime = Date.parse(state.tracking.recordedAt ?? "");
+  if (!vehicleId || !Number.isFinite(bodsTime)) return UNKNOWN_BUS_PUNCTUALITY;
+
+  const matches = rows.map(record).filter((row) => {
+    if (
+      row.id !== vehicleId ||
+      row.service_id !== BUSTIMES_SERVICE_ID ||
+      record(row.service).line_name !== "37" ||
+      !positiveId(row.journey_id) ||
+      typeof row.datetime !== "string" ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/i.test(row.datetime)
+    ) {
+      return false;
+    }
+
+    const recordedAt = Date.parse(row.datetime);
+    return (
+      Math.abs(now.getTime() - recordedAt) < BUS_STALE_AFTER_SECONDS * 1_000 &&
+      Math.abs(bodsTime - recordedAt) <= MAX_POSITION_TIME_DIFFERENCE_MS
+    );
+  });
+  if (matches.length !== 1) return UNKNOWN_BUS_PUNCTUALITY;
+
+  const { delay, destination } = matches[0];
+  const direction = bustimesDirection(destination);
+  if (direction && state.service.direction && direction !== state.service.direction) {
+    return UNKNOWN_BUS_PUNCTUALITY;
+  }
+  if (typeof delay !== "number" || !Number.isFinite(delay)) return UNKNOWN_BUS_PUNCTUALITY;
+  if (Math.abs(delay) <= 60) return { status: "on_time", deviationMinutes: 0 };
+
+  const minutes = Math.round(Math.abs(delay) / 60);
   return {
-    ...state,
-    routeVehicles: state.routeVehicles.map((vehicle) => {
-      const code = fleetCode(vehicle.id);
-      return { ...vehicle, livery: code ? lookup[code] ?? null : null };
-    }),
+    status: delay > 0 ? "late" : "early",
+    deviationMinutes: delay > 0 ? minutes : -minutes,
   };
+}
+
+async function enrichWithBustimes(state: BusState, fetcher: Fetcher, now: Date): Promise<BusState> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), BUSTIMES_TIMEOUT_MS);
+  try {
+    const [lookup, rows] = await Promise.all([
+      fetchFleetLookup(fetcher, controller.signal),
+      state.status === "ready" && state.vehicle.id
+        ? fetchBustimesLive(fetcher, controller.signal, now)
+        : [],
+    ]);
+    return {
+      ...state,
+      routeVehicles: state.routeVehicles.map((vehicle) => {
+        const code = fleetCode(vehicle.id);
+        return { ...vehicle, livery: code ? lookup[code]?.livery ?? null : null };
+      }),
+      punctuality: bustimesPunctuality(state, lookup, rows, now),
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function mockScenario(value: string | null | undefined): BusMockScenario {
@@ -261,7 +402,7 @@ export async function fetchBusState(
     if (!response.ok) throw new Error("Bus provider rejected the request");
     const state = normaliseSiriVm(await response.text(), now);
     if (state.routeVehicles.length === 0) return state;
-    return applyLiveries(state, await fetchLiveryLookup(fetcher));
+    return await enrichWithBustimes(state, fetcher, now);
   } finally {
     clearTimeout(timeout);
   }

@@ -2,6 +2,7 @@ import type { BusState, RouteBusVehicle } from "../types/bus";
 import {
   BUS_SELECTION_MAX_AGE_SECONDS,
   BUS_STALE_AFTER_SECONDS,
+  UNKNOWN_BUS_PUNCTUALITY,
 } from "./bus";
 
 export const BUS_CACHE_KEY = "wall-clock-bus-state-v2";
@@ -65,7 +66,7 @@ function clearSelectedVehicle(
     target: null,
     tracking: { recordedAt: null, ageSeconds: null },
     routeVehicles,
-    punctuality: { status: "unknown", deviationMinutes: null },
+    punctuality: UNKNOWN_BUS_PUNCTUALITY,
   };
 }
 
@@ -123,6 +124,7 @@ export function loadBusState(
         ageSeconds: selectedAge,
       },
       routeVehicles,
+      punctuality: UNKNOWN_BUS_PUNCTUALITY,
     };
   } catch {
     return null;

@@ -25,8 +25,6 @@ function activity(overrides: Partial<BusActivity> = {}): BusActivity {
     latitude: HIGH_WYCOMBE_STOP.latitude,
     longitude: HIGH_WYCOMBE_STOP.longitude,
     bearing: 112,
-    aimedTime: null,
-    expectedTime: null,
     ...overrides,
   };
 }
@@ -71,8 +69,6 @@ describe("BODS bus normalisation", () => {
       publishedLineName: "37",
       operatorRef: "CSLB",
       vehicleRef: "CSLB-80456",
-      aimedTime: "2026-08-03T08:08:00+01:00",
-      expectedTime: "2026-08-03T08:10:00+01:00",
       bearing: 112,
     });
   });
@@ -291,32 +287,10 @@ describe("BODS bus normalisation", () => {
     });
   });
 
-  it("computes early, on-time, and late states", () => {
-
-    const late = normaliseSiriVm(siriXml(), now);
-    expect(late.punctuality).toEqual({ status: "late", deviationMinutes: 2 });
-
-    const onTime = normaliseBusActivities(
-      [
-        activity({
-          aimedTime: "2026-08-03T08:08:00+01:00",
-          expectedTime: "2026-08-03T08:09:00+01:00",
-        }),
-      ],
-      now,
-    );
-    expect(onTime.punctuality.status).toBe("on_time");
-
-    const early = normaliseBusActivities(
-      [
-        activity({
-          aimedTime: "2026-08-03T08:08:00+01:00",
-          expectedTime: "2026-08-03T08:06:00+01:00",
-        }),
-      ],
-      now,
-    );
-    expect(early.punctuality).toEqual({ status: "early", deviationMinutes: -2 });
+  it("does not infer punctuality from BODS stop timestamps", () => {
+    const state = normaliseSiriVm(siriXml(), now);
+    expect(state.status).toBe("ready");
+    expect(state.punctuality).toEqual({ status: "unknown", deviationMinutes: null });
   });
 
   it("deduplicates vehicles by their newest activity and filters the exact service", () => {

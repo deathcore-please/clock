@@ -18,6 +18,7 @@ describe("bus browser cache", () => {
     expect(restored?.routeVehicles).toHaveLength(state.routeVehicles.length);
     expect(restored?.routeVehicles[0].tracking.ageSeconds).toBeGreaterThan(180);
     expect(restored?.routeVehicles[0].status).toBe("stale");
+    expect(restored?.punctuality).toEqual({ status: "unknown", deviationMinutes: null });
   });
 
   it("recomputes the three-minute stale boundary for every cached vehicle", () => {

@@ -19,7 +19,7 @@ export const ROUTE_37_STYLE: L.PathOptions = {
 };
 
 const ROUTE_37_ATTRIBUTION =
-  'Route, vehicle &amp; livery data: <a href="https://bustimes.org/services/37-high-wycombe-maidenhead">bustimes.org</a>';
+  'Route, vehicle, livery &amp; timing data: <a href="https://bustimes.org/services/37-high-wycombe-maidenhead">bustimes.org</a>';
 const route37Geometry = normaliseRouteGeometry(route37Snapshot);
 
 export function addRouteGeometryLayer(
